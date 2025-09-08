@@ -13,6 +13,45 @@ class AgentPromptGenerator:
         """Initialize the prompt generator with templates and patterns"""
         self.base_templates = self._load_base_templates()
         
+    def generate_completion_style_prompt(self, user_analyses: Dict[str, Dict], target_style: Optional[str] = None) -> str:
+        """
+        Generate completion-style prompt that produces more natural content
+        
+        This approach treats content generation as text continuation rather than instruction following,
+        which typically produces more authentic, less AI-sounding output.
+        """
+        print("🎯 Generating completion-style prompt...")
+        
+        valid_analyses = {k: v for k, v in user_analyses.items() if not v.get('error')}
+        if not valid_analyses:
+            return self._generate_completion_fallback()
+        
+        primary_user = target_style if target_style in valid_analyses else self._select_primary_style(valid_analyses)
+        primary_analysis = valid_analyses[primary_user]
+        
+        # Extract best examples from user's tweets
+        examples = self._extract_best_tweet_examples(primary_analysis)
+        
+        # Build completion-style prompt
+        completion_prompt = f"""Examples of high-performing Twitter content from @{primary_user}:
+
+{examples}
+
+Pattern analysis:
+- Communication style: {primary_analysis.get('style_summary', 'direct, authentic')}
+- Average sentence length: {primary_analysis.get('writing_style', {}).get('avg_sentence_length', 12):.1f} words
+- Authenticity markers: {primary_analysis.get('authenticity_markers', {}).get('authenticity_score', 0.7):.2f}/1.0
+- Personal elements: {primary_analysis.get('authenticity_markers', {}).get('markers', {}).get('personal_pronouns', 1.5):.1f} per tweet
+
+Following this exact communication pattern and voice, here's content about [TOPIC]:
+
+"""
+        
+        # Save completion prompt
+        self._save_completion_prompt(completion_prompt, primary_user)
+        
+        return completion_prompt
+        
     def generate_agent_prompt(self, user_analyses: Dict[str, Dict], target_style: Optional[str] = None) -> str:
         """
         Generate comprehensive agent system prompt from user analyses
@@ -489,6 +528,72 @@ You are a content generation agent focused on creating authentic, engaging Twitt
             "technical": "Technical expertise communication template", 
             "personal": "Personal brand communication template"
         }
+    
+    def _extract_best_tweet_examples(self, analysis: Dict) -> str:
+        """Extract best tweet examples for completion-style prompts"""
+        # This would ideally use actual tweets from the analysis
+        # For now, create examples based on the analysis patterns
+        
+        writing_style = analysis.get('writing_style', {})
+        authenticity = analysis.get('authenticity_markers', {})
+        avg_length = writing_style.get('avg_sentence_length', 12)
+        
+        # Generate realistic examples based on patterns
+        examples = []
+        
+        if avg_length < 12:  # Short, punchy style
+            examples = [
+                '"Revenue: $0 → $50k in 6 months.\n\nThe secret: we actually talked to customers.\nImagine that."',
+                '"Built 3 features last week.\nUsers requested 12.\n\nLesson: Focus beats feature creep.\nEvery single time."',
+                '"Hired my first employee today.\nScary? Yes.\nExciting? Also yes.\n\nGrowth requires letting go."'
+            ]
+        elif avg_length > 18:  # Longer, more detailed style
+            examples = [
+                '"After analyzing 10,000+ customer interactions, here\'s what actually drives retention:\n\n1. First-time user experience quality\n2. Time-to-value under 3 minutes\n3. Progressive disclosure of features\n\nData beats opinions every time."',
+                '"The hardest part of scaling from $10k to $100k MRR wasn\'t technical challenges or hiring.\n\nIt was learning to say no to good opportunities so we could focus on great ones.\n\nConstraints create clarity."'
+            ]
+        else:  # Medium length, balanced style
+            examples = [
+                '"Year 1: $0 revenue, 12 rejections, 1 prototype\nYear 2: $50k revenue, 5 customers, 2 pivots\nYear 3: $500k revenue, 50 customers, 1 clear vision\n\nGrowth isn\'t linear. It\'s lumpy."',
+                '"Mistake: Building features customers requested\nBetter: Building features customers actually need\nBest: Building features customers will pay for\n\nBig difference."'
+            ]
+        
+        # Add authenticity markers if high authenticity score
+        if authenticity.get('authenticity_score', 0) > 0.7:
+            examples.append('"Honest confession: I almost quit last month.\n\nRevenue was flat. Team was stressed. I felt like a fraud.\n\nThen we shipped one small feature that changed everything.\n\nPersistence beats perfection."')
+        
+        return '\n\n'.join(examples)
+    
+    def _generate_completion_fallback(self) -> str:
+        """Generate fallback completion-style prompt when no analysis available"""
+        return """Examples of high-performing Twitter content:
+
+"Built our MVP in 2 weeks.
+Got 1,000 users in month 1.
+
+The secret: we launched before we felt ready."
+
+"Revenue went from $0 to $10k MRR in 6 months.
+What worked: solving one specific problem really well."
+
+"Spent 3 hours debugging why my API wasn't working.
+The issue? I forgot to save the file.
+
+We've all been there. The complex solution isn't always right."
+
+Following this exact communication pattern and authentic voice, here's content about [TOPIC]:
+
+"""
+    
+    def _save_completion_prompt(self, prompt: str, primary_user: str):
+        """Save completion-style prompt"""
+        Config.create_directories()
+        
+        filename = f"{Config.OUTPUT_DIR}/completion_prompt_{primary_user}.txt"
+        with open(filename, 'w', encoding='utf-8') as f:
+            f.write(prompt)
+        
+        print(f"💾 Saved completion prompt to {filename}")
 
 def generate_prompt_from_cached_data(target_user: str = None) -> str:
     """Generate prompt from cached analysis data"""
